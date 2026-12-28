@@ -20,5 +20,15 @@ export const api = {
   run: (id: number) => req<Run>(`/api/datasets/${id}/runs`, { method: 'POST', body: JSON.stringify({ label: 'manual' }) }),
   runs: () => req<Run[]>('/api/runs'),
   runDetail: (id: number) => req<Run>(`/api/runs/${id}`),
+  importDataset: (payload: unknown) => req<{ id: number; name: string; caseCount: number }>('/api/datasets/import', { method: 'POST', body: JSON.stringify(payload) }),
 };
 export const pct = (n?: number | null) => (n == null ? '—' : `${Math.round(n * 100)}%`);
+
+/** Trigger a browser download from an API endpoint that returns a file. */
+export function download(path: string) {
+  const a = document.createElement('a');
+  a.href = path;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}

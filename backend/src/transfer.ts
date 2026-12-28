@@ -1,0 +1,75 @@
+import type { Db } from './db.js';
+
+/**
+ * Portable dataset format for import/export. Deliberately plain JSON so
+ * evaluators can generate it from their own pipelines, diff it in git, and
+ * move datasets between AgentEval Studio instances.
+ */
+export const EXPORT_FORMAT = 'agent-eval-studio/dataset';
+export const EXPORT_VERSION = 1;
+
+export interface ExportedCase {
+  question: string;
+  expectedAnswer: string;
+  candidateAnswer: string;
+  retrievedContext: string;
+}
+
+export function exportDataset(db: Db, datasetId: number) {
+  const dataset = db.prepare('SELECT * FROM datasets WHERE id = ?').get(datasetId) as any;
+  if (!dataset) return null;
+  const cases = (db.prepare('SELECT * FROM cases WHERE dataset_id = ? ORDER BY id').all(datasetId) as any[]).map(
+    (c): ExportedCase => ({
+      question: c.question,
+      expectedAnswer: c.expected_answer,
+      candidateAnswer: c.candidate_answer,
+      retrievedContext: c.retrieved_context,
+    }),
+  );
+  return {
+    format: EXPORT_FORMAT,
+    version: EXPORT_VERSION,
+    exportedAt: new Date().toISOString(),
+    dataset: { name: dataset.name, description: dataset.description, tags: dataset.tags },
+    cases,
+  };
+}
+
+const str = (v: unknown) => (typeof v === 'string' ? v : '');
+
+/** Accepts the export format, or a bare { name, description, tags, cases }. */
+export function importDataset(db: Db, payload: any) {
+  const meta = payload?.dataset ?? payload ?? {};
+  const name = str(meta.name).trim();
+  if (!name) throw new Error('dataset name is required');
+  const rawCases = payload?.cases ?? meta.cases ?? [];
+  if (!Array.isArray(rawCases)) throw new Error('cases must be an array');
+  const cases: ExportedCase[] = rawCases.map((c: any, i: number) => {
+    const question = str(c?.question).trim();
+    const expectedAnswer = str(c?.expectedAnswer ?? c?.expected_answer).trim();
+    if (!question || !expectedAnswer) throw new Error(`case ${i + 1}: question and expectedAnswer are required`);
+    return {
+      question,
+      expectedAnswer,
+      candidateAnswer: str(c?.candidateAnswer ?? c?.candidate_answer),
+      retrievedContext: str(c?.retrievedContext ?? c?.retrieved_context),
+    };
+  });
+
+  db.exec('BEGIN');
+  try {
+    const id = Number(
+      db.prepare('INSERT INTO datasets (name, description, tags) VALUES (?, ?, ?)')
+        .run(name, str(meta.description), str(meta.tags)).lastInsertRowid,
+    );
+    const ins = db.prepare(
+      'INSERT INTO cases (dataset_id, question, expected_answer, candidate_answer, retrieved_context) VALUES (?, ?, ?, ?, ?)',
+    );
+    for (const c of cases) ins.run(id, c.question, c.expectedAnswer, c.candidateAnswer, c.retrievedContext);
+    db.exec('COMMIT');
+    return { id, name, caseCount: cases.length };
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}

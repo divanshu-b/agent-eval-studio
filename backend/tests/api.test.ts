@@ -60,6 +60,33 @@ describe('API', () => {
     const demo = createApp(openDb(':memory:'));
     expect((await request(demo).get('/api/datasets')).body.length).toBeGreaterThan(0);
   });
+  it('exports and re-imports a dataset as JSON (round-trip)', async () => {
+    const exported = await request(app).get(`/api/datasets/${datasetId}/export`);
+    expect(exported.status).toBe(200);
+    expect(exported.headers['content-disposition']).toContain('.agent-eval.json');
+    expect(exported.body.format).toBe('agent-eval-studio/dataset');
+    expect(exported.body.cases.length).toBeGreaterThan(0);
+    expect(exported.body.cases[0]).toHaveProperty('expectedAnswer');
+
+    const payload = { ...exported.body, dataset: { ...exported.body.dataset, name: 'Imported copy' } };
+    const imported = await request(app).post('/api/datasets/import').send(payload);
+    expect(imported.status).toBe(201);
+    expect(imported.body.caseCount).toBe(exported.body.cases.length);
+    const detail = await request(app).get(`/api/datasets/${imported.body.id}`);
+    expect(detail.body.name).toBe('Imported copy');
+    expect(detail.body.cases[0].question).toBe(exported.body.cases[0].question);
+    // Imported dataset is immediately runnable.
+    expect((await request(app).post(`/api/datasets/${imported.body.id}/runs`).send({})).status).toBe(201);
+    await request(app).delete(`/api/datasets/${imported.body.id}`);
+  });
+  it('rejects invalid imports without creating anything', async () => {
+    const before = (await request(app).get('/api/datasets')).body.length;
+    expect((await request(app).post('/api/datasets/import').send({ cases: [] })).status).toBe(400);
+    expect((await request(app).post('/api/datasets/import')
+      .send({ name: 'Bad', cases: [{ question: 'Q?' }] })).status).toBe(400);
+    expect((await request(app).get('/api/datasets')).body.length).toBe(before);
+    expect((await request(app).get('/api/datasets/999999/export')).status).toBe(404);
+  });
   it('validates input and 404s', async () => {
     expect((await request(app).post('/api/datasets').send({})).status).toBe(400);
     expect((await request(app).get('/api/datasets/999999')).status).toBe(404);

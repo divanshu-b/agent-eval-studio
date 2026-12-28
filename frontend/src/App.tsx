@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, BarChart, Bar } from 'recharts';
-import { api, pct, type Dataset, type Run, type Stats } from './api';
+import { api, download, pct, type Dataset, type Run, type Stats } from './api';
 
 type View = { kind: 'dashboard' } | { kind: 'datasets' } | { kind: 'dataset'; id: number } | { kind: 'run'; id: number };
 
@@ -80,7 +80,15 @@ function Datasets({ go, guard }: Props) {
   useEffect(() => { load(); }, [load]);
   return (<>
     <h1>Datasets</h1><p className="sub">Golden question sets for your agents. Search by name, description or tag.</p>
-    <div className="card" style={{ marginBottom: 16 }}><input placeholder="Search datasets… (e.g. billing, rag, coding)" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+    <div className="card row" style={{ marginBottom: 16 }}>
+      <div style={{ flex: 1 }}><input placeholder="Search datasets… (e.g. billing, rag, coding)" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      <label className="btn ghost" style={{ cursor: 'pointer' }}>Import JSON
+        <input type="file" accept="application/json,.json" hidden onChange={(e) => {
+          const file = e.target.files?.[0]; e.target.value = '';
+          if (file) guard(async () => { const imported = await api.importDataset(JSON.parse(await file.text())); go({ kind: 'dataset', id: imported.id }); });
+        }} />
+      </label>
+    </div>
     {items.length === 0 && (
       <div className="card empty" style={{ marginBottom: 16 }}>
         <h3>{q ? `No datasets match “${q}”` : 'No datasets yet'}</h3>
@@ -115,7 +123,10 @@ function DatasetDetail({ id, go, guard }: Props & { id: number }) {
   return (<>
     <button className="btn ghost" onClick={() => go({ kind: 'datasets' })}>← Datasets</button>
     <div className="row spread" style={{ marginTop: 16 }}><div><h1>{d.name}</h1><p className="sub">{d.description}</p></div>
-      <button className="btn" onClick={() => guard(async () => { const run = await api.run(id); go({ kind: 'run', id: run.id }); })}>▶ Run evaluation</button></div>
+      <div className="row">
+        <button className="btn ghost" onClick={() => download(`/api/datasets/${id}/export`)}>Export JSON</button>
+        <button className="btn" onClick={() => guard(async () => { const run = await api.run(id); go({ kind: 'run', id: run.id }); })}>▶ Run evaluation</button>
+      </div></div>
     <div className="card" style={{ marginBottom: 16 }}><h3 style={{ marginTop: 0 }}>Cases ({d.cases?.length ?? 0})</h3>
       {(d.cases?.length ?? 0) === 0
         ? <div className="empty"><h3>No cases yet</h3><p className="muted">Add your first case below: a question, the expected answer, your agent's candidate answer, and the retrieved context it should be grounded in.</p></div>

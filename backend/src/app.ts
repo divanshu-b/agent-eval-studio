@@ -7,6 +7,7 @@ import { openDb, type Db } from './db.js';
 import { seedIfEmpty } from './seed.js';
 import { runEvaluation, getRun } from './runs.js';
 import { config } from './config.js';
+import { exportDataset, importDataset } from './transfer.js';
 
 // Built frontend lives at <repo>/frontend/dist; both backend/src (tsx dev)
  // and backend/dist (compiled) are two levels below the repo root.
@@ -16,7 +17,7 @@ export function createApp(db: Db = openDb(), opts: { frontendDist?: string; seed
   if (opts.seedDemo ?? config.seedDemo) seedIfEmpty(db);
   const app = express();
   app.use(cors());
-  app.use(express.json());
+  app.use(express.json({ limit: '5mb' })); // headroom for dataset imports
 
   app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'agent-eval-studio' }));
 
@@ -47,6 +48,22 @@ export function createApp(db: Db = openDb(), opts: { frontendDist?: string; seed
     if (!name?.trim()) return res.status(400).json({ error: 'name is required' });
     const id = Number(db.prepare('INSERT INTO datasets (name, description, tags) VALUES (?, ?, ?)').run(name.trim(), description, tags).lastInsertRowid);
     res.status(201).json(db.prepare('SELECT * FROM datasets WHERE id = ?').get(id));
+  });
+
+  app.post('/api/datasets/import', (req, res) => {
+    try {
+      res.status(201).json(importDataset(db, req.body));
+    } catch (e) {
+      res.status(400).json({ error: e instanceof Error ? e.message : 'import failed' });
+    }
+  });
+
+  app.get('/api/datasets/:id/export', (req, res) => {
+    const data = exportDataset(db, Number(req.params.id));
+    if (!data) return res.status(404).json({ error: 'dataset not found' });
+    const slug = data.dataset.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'dataset';
+    res.setHeader('Content-Disposition', `attachment; filename="${slug}.agent-eval.json"`);
+    res.json(data);
   });
 
   app.get('/api/datasets/:id', (req, res) => {
