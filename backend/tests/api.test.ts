@@ -103,6 +103,17 @@ describe('API', () => {
     expect(res.text).toMatch(/PASS|FAIL/);
     expect((await request(app).get('/api/runs/999999/export.csv')).status).toBe(404);
   });
+  it('edits a case via PATCH', async () => {
+    const detail = await request(app).get(`/api/datasets/${datasetId}`);
+    const caseId = detail.body.cases[0].id;
+    const patched = await request(app).patch(`/api/cases/${caseId}`)
+      .send({ candidateAnswer: 'Updated candidate [1].' });
+    expect(patched.status).toBe(200);
+    expect(patched.body.candidate_answer).toBe('Updated candidate [1].');
+    expect(patched.body.question).toBe(detail.body.cases[0].question);
+    expect((await request(app).patch('/api/cases/999999').send({ candidateAnswer: 'x' })).status).toBe(404);
+    expect((await request(app).patch(`/api/cases/${caseId}`).send({ question: '  ' })).status).toBe(400);
+  });
   it('validates input and 404s', async () => {
     expect((await request(app).post('/api/datasets').send({})).status).toBe(400);
     expect((await request(app).get('/api/datasets/999999')).status).toBe(404);

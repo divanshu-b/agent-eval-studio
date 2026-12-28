@@ -5,9 +5,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb, type Db } from './db.js';
 import { seedIfEmpty } from './seed.js';
-import { runEvaluation, getRun } from './runs.js';
+import { runEvaluation, getRun, compareRuns } from './runs.js';
 import { config, VERSION } from './config.js';
 import { exportDataset, importDataset, runResultsCsv } from './transfer.js';
+import { judgeConfigFromEnv } from './judge.js';
 
 // Built frontend lives at <repo>/frontend/dist; both backend/src (tsx dev)
  // and backend/dist (compiled) are two levels below the repo root.
@@ -29,6 +30,13 @@ export function createApp(db: Db = openDb(), opts: { frontendDist?: string; seed
       uptimeSeconds: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
     });
+  });
+
+  // LLM-judge is opt-in (bring your own key via JUDGE_API_KEY); report only
+  // whether it is configured and with which model — never the key itself.
+  app.get('/api/judge/status', (_req, res) => {
+    const judge = judgeConfigFromEnv();
+    res.json({ enabled: judge !== null, model: judge?.model ?? null, scorer: judge ? 'deterministic+llm-judge' : 'deterministic' });
   });
 
   app.get('/api/version', (_req, res) => res.json({ service: 'agent-eval-studio', version: VERSION }));
@@ -102,6 +110,24 @@ export function createApp(db: Db = openDb(), opts: { frontendDist?: string; seed
     res.status(201).json(db.prepare('SELECT * FROM cases WHERE id = ?').get(id));
   });
 
+  app.patch('/api/cases/:id', (req, res) => {
+    const existing = db.prepare('SELECT * FROM cases WHERE id = ?').get(req.params.id) as any;
+    if (!existing) return res.status(404).json({ error: 'case not found' });
+    const { question, expectedAnswer, candidateAnswer, retrievedContext } = req.body ?? {};
+    const next = {
+      question: question ?? existing.question,
+      expected_answer: expectedAnswer ?? existing.expected_answer,
+      candidate_answer: candidateAnswer ?? existing.candidate_answer,
+      retrieved_context: retrievedContext ?? existing.retrieved_context,
+    };
+    if (!String(next.question).trim() || !String(next.expected_answer).trim()) {
+      return res.status(400).json({ error: 'question and expectedAnswer are required' });
+    }
+    db.prepare('UPDATE cases SET question = ?, expected_answer = ?, candidate_answer = ?, retrieved_context = ? WHERE id = ?')
+      .run(String(next.question).trim(), String(next.expected_answer).trim(), next.candidate_answer, next.retrieved_context, req.params.id);
+    res.json(db.prepare('SELECT * FROM cases WHERE id = ?').get(req.params.id));
+  });
+
   app.delete('/api/cases/:id', (req, res) => {
     const info = db.prepare('DELETE FROM cases WHERE id = ?').run(req.params.id);
     if (!info.changes) return res.status(404).json({ error: 'case not found' });
@@ -131,6 +157,13 @@ export function createApp(db: Db = openDb(), opts: { frontendDist?: string; seed
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="run-${req.params.id}-results.csv"`);
     res.send(csv);
+  });
+
+  app.get('/api/runs/:id/compare', (req, res) => {
+    const against = req.query.against ? Number(req.query.against) : undefined;
+    const comparison = compareRuns(db, Number(req.params.id), against);
+    if (!comparison) return res.status(404).json({ error: 'run not found' });
+    res.json(comparison);
   });
 
   app.get('/api/runs/:id', (req, res) => {

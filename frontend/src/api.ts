@@ -16,6 +16,7 @@ export const api = {
   createDataset: (body: object) => req<Dataset>('/api/datasets', { method: 'POST', body: JSON.stringify(body) }),
   deleteDataset: (id: number) => req<void>(`/api/datasets/${id}`, { method: 'DELETE' }),
   addCase: (id: number, body: object) => req<EvalCase>(`/api/datasets/${id}/cases`, { method: 'POST', body: JSON.stringify(body) }),
+  updateCase: (caseId: number, body: object) => req<EvalCase>(`/api/cases/${caseId}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteCase: (id: number) => req<void>(`/api/cases/${id}`, { method: 'DELETE' }),
   run: (id: number) => req<Run>(`/api/datasets/${id}/runs`, { method: 'POST', body: JSON.stringify({ label: 'manual' }) }),
   runs: () => req<Run[]>('/api/runs'),

@@ -25,3 +25,51 @@ export function getRun(db: Db, runId: number) {
     FROM results r JOIN cases c ON c.id = r.case_id WHERE r.run_id = ? ORDER BY r.score ASC`).all(runId);
   return { ...run, results };
 }
+
+/**
+ * Compare a run against an earlier run of the same dataset (default: the
+ * immediately previous run). This is the regression check: which cases
+ * flipped pass->fail, and did pass rate / average score drop?
+ */
+export function compareRuns(db: Db, runId: number, againstId?: number) {
+  const current = getRun(db, runId) as any;
+  if (!current) return null;
+  const baselineRow = againstId
+    ? db.prepare('SELECT * FROM runs WHERE id = ? AND dataset_id = ?').get(againstId, current.dataset_id) as any
+    : db.prepare('SELECT * FROM runs WHERE dataset_id = ? AND id < ? ORDER BY id DESC LIMIT 1').get(current.dataset_id, runId) as any;
+  if (!baselineRow) return { current: summarize(current), baseline: null, regressed: false, cases: [] };
+  const baseline = getRun(db, baselineRow.id) as any;
+  const before = new Map<number, any>(baseline.results.map((r: any) => [r.case_id, r]));
+  const cases = current.results.map((r: any) => {
+    const b = before.get(r.case_id);
+    return {
+      caseId: r.case_id,
+      question: r.question,
+      scoreBefore: b?.score ?? null,
+      scoreAfter: r.score,
+      scoreDelta: b ? round3(r.score - b.score) : null,
+      passedBefore: b ? Boolean(b.passed) : null,
+      passedAfter: Boolean(r.passed),
+      flippedToFail: Boolean(b?.passed) && !r.passed,
+      flippedToPass: b ? !b.passed && Boolean(r.passed) : false,
+    };
+  });
+  const passRateDelta = round3(current.pass_rate - baseline.pass_rate);
+  const avgScoreDelta = round3(current.avg_score - baseline.avg_score);
+  return {
+    current: summarize(current),
+    baseline: summarize(baseline),
+    passRateDelta,
+    avgScoreDelta,
+    latencyDeltaMs: Math.round(current.avg_latency_ms - baseline.avg_latency_ms),
+    // Any pass-rate drop, or a >=5pt average-score drop, counts as a regression.
+    regressed: passRateDelta < 0 || avgScoreDelta <= -0.05,
+    flippedToFail: cases.filter((c: any) => c.flippedToFail).length,
+    flippedToPass: cases.filter((c: any) => c.flippedToPass).length,
+    cases,
+  };
+}
+function summarize(run: any) {
+  return { id: run.id, datasetId: run.dataset_id, label: run.label, avgScore: round3(run.avg_score), passRate: round3(run.pass_rate), avgLatencyMs: Math.round(run.avg_latency_ms), createdAt: run.created_at };
+}
+function round3(n: number): number { return Math.round(n * 1000) / 1000; }
