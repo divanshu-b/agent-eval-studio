@@ -73,32 +73,3 @@ export function importDataset(db: Db, payload: any) {
     throw e;
   }
 }
-
-const csvCell = (v: unknown) => {
-  const s = String(v ?? '');
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
-
-/** Per-case run results as CSV, for spreadsheets and offline analysis. */
-export function runResultsCsv(db: Db, runId: number): string | null {
-  const run = db.prepare(
-    'SELECT r.*, d.name AS dataset FROM runs r JOIN datasets d ON d.id = r.dataset_id WHERE r.id = ?',
-  ).get(runId) as any;
-  if (!run) return null;
-  const results = db.prepare(
-    `SELECT r.*, c.question, c.expected_answer, c.candidate_answer
-     FROM results r JOIN cases c ON c.id = r.case_id WHERE r.run_id = ? ORDER BY r.score ASC`,
-  ).all(runId) as any[];
-  const header = [
-    'run_id', 'dataset', 'case_id', 'question', 'expected_answer', 'candidate_answer',
-    'score', 'passed', 'exact_match', 'keyword_f1', 'context_grounding',
-    'citation_present', 'simulated_latency_ms',
-  ];
-  const lines = results.map((r) => [
-    run.id, run.dataset, r.case_id, r.question, r.expected_answer, r.candidate_answer,
-    r.score.toFixed(4), r.passed ? 'PASS' : 'FAIL', r.exact_match,
-    r.keyword_f1.toFixed(4), r.context_grounding.toFixed(4), r.citation_present,
-    r.simulated_latency_ms,
-  ].map(csvCell).join(','));
-  return [header.join(','), ...lines].join('\n') + '\n';
-}
