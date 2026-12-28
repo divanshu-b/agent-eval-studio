@@ -7,8 +7,6 @@ const backendDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '.
  * Runtime configuration, all via environment variables (see .env.example).
  * Defaults keep `npm run dev` / `npm start` working with zero setup.
  */
-export const VERSION = '1.0.0';
-
 export const config = {
   /** Port the single production server (API + frontend) listens on. */
   port: Number(process.env.PORT ?? 4000),

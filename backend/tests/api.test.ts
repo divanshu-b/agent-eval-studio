@@ -17,11 +17,7 @@ describe('API', () => {
     datasetId = res.body[0].id;
   });
   it('health + stats', async () => {
-    const health = await request(app).get('/api/health');
-    expect(health.body.ok).toBe(true);
-    expect(health.body.version).toMatch(/^\d+\.\d+\.\d+$/);
-    expect(health.body.uptimeSeconds).toBeGreaterThanOrEqual(0);
-    expect((await request(app).get('/api/version')).body.version).toBe(health.body.version);
+    expect((await request(app).get('/api/health')).body.ok).toBe(true);
     const stats = await request(app).get('/api/stats');
     expect(stats.body.totals.datasets).toBeGreaterThan(0);
     expect(Array.isArray(stats.body.trend)).toBe(true);

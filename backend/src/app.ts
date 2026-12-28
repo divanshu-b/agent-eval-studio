@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { openDb, type Db } from './db.js';
 import { seedIfEmpty } from './seed.js';
 import { runEvaluation, getRun } from './runs.js';
-import { config, VERSION } from './config.js';
+import { config } from './config.js';
 import { exportDataset, importDataset, runResultsCsv } from './transfer.js';
 
 // Built frontend lives at <repo>/frontend/dist; both backend/src (tsx dev)
@@ -19,19 +19,7 @@ export function createApp(db: Db = openDb(), opts: { frontendDist?: string; seed
   app.use(cors());
   app.use(express.json({ limit: '5mb' })); // headroom for dataset imports
 
-  app.get('/api/health', (_req, res) => {
-    let dbOk = true;
-    try { db.prepare('SELECT 1').get(); } catch { dbOk = false; }
-    res.status(dbOk ? 200 : 503).json({
-      ok: dbOk,
-      service: 'agent-eval-studio',
-      version: VERSION,
-      uptimeSeconds: Math.round(process.uptime()),
-      timestamp: new Date().toISOString(),
-    });
-  });
-
-  app.get('/api/version', (_req, res) => res.json({ service: 'agent-eval-studio', version: VERSION }));
+  app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'agent-eval-studio' }));
 
   app.get('/api/stats', (_req, res) => {
     const totals = db.prepare(`SELECT (SELECT COUNT(*) FROM datasets) AS datasets,
