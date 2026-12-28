@@ -1,0 +1,46 @@
+import { describe, expect, it, beforeAll } from 'vitest';
+import request from 'supertest';
+import { createApp } from '../src/app.js';
+import { openDb } from '../src/db.js';
+
+const app = createApp(openDb(':memory:'));
+let datasetId: number;
+
+describe('API', () => {
+  beforeAll(async () => {
+    const res = await request(app).get('/api/datasets');
+    expect(res.status).toBe(200);
+    expect(res.body.length).toBeGreaterThan(0); // seeded
+    datasetId = res.body[0].id;
+  });
+  it('health + stats', async () => {
+    expect((await request(app).get('/api/health')).body.ok).toBe(true);
+    const stats = await request(app).get('/api/stats');
+    expect(stats.body.totals.datasets).toBeGreaterThan(0);
+    expect(Array.isArray(stats.body.trend)).toBe(true);
+  });
+  it('search filters datasets', async () => {
+    const res = await request(app).get('/api/datasets?q=billing');
+    expect(res.body.every((d: any) => JSON.stringify(d).toLowerCase().includes('billing'))).toBe(true);
+  });
+  it('CRUD dataset + case, then run evaluation', async () => {
+    const created = await request(app).post('/api/datasets').send({ name: 'Test DS', tags: 'test' });
+    expect(created.status).toBe(201);
+    const id = created.body.id;
+    const c = await request(app).post(`/api/datasets/${id}/cases`).send({
+      question: 'Trial length?', expectedAnswer: '14-day free trial, no credit card required',
+      candidateAnswer: '14-day free trial, no credit card required [1].', retrievedContext: '14-day free trial. No credit card required.',
+    });
+    expect(c.status).toBe(201);
+    const run = await request(app).post(`/api/datasets/${id}/runs`).send({ label: 'ci' });
+    expect(run.status).toBe(201);
+    expect(run.body.results).toHaveLength(1);
+    expect(run.body.results[0].passed).toBe(1);
+    expect((await request(app).delete(`/api/datasets/${id}`)).status).toBe(204);
+  });
+  it('validates input and 404s', async () => {
+    expect((await request(app).post('/api/datasets').send({})).status).toBe(400);
+    expect((await request(app).get('/api/datasets/999999')).status).toBe(404);
+    expect((await request(app).get(`/api/datasets/${datasetId}`)).body.cases.length).toBeGreaterThan(0);
+  });
+});

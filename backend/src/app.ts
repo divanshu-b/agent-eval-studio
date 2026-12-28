@@ -1,0 +1,98 @@
+import express from 'express';
+import cors from 'cors';
+import { openDb, type Db } from './db.js';
+import { seedIfEmpty } from './seed.js';
+import { runEvaluation, getRun } from './runs.js';
+
+export function createApp(db: Db = openDb()) {
+  seedIfEmpty(db);
+  const app = express();
+  app.use(cors());
+  app.use(express.json());
+
+  app.get('/api/health', (_req, res) => res.json({ ok: true, service: 'agent-eval-studio' }));
+
+  app.get('/api/stats', (_req, res) => {
+    const totals = db.prepare(`SELECT (SELECT COUNT(*) FROM datasets) AS datasets,
+      (SELECT COUNT(*) FROM cases) AS cases, (SELECT COUNT(*) FROM runs) AS runs,
+      (SELECT COALESCE(AVG(avg_score),0) FROM runs) AS avgScore,
+      (SELECT COALESCE(AVG(pass_rate),0) FROM runs) AS avgPassRate,
+      (SELECT COALESCE(AVG(avg_latency_ms),0) FROM runs) AS avgLatencyMs`).get();
+    const trend = db.prepare(`SELECT r.id, r.created_at, r.avg_score, r.pass_rate, r.avg_latency_ms, d.name AS dataset
+      FROM runs r JOIN datasets d ON d.id = r.dataset_id ORDER BY r.id DESC LIMIT 20`).all().reverse();
+    res.json({ totals, trend });
+  });
+
+  app.get('/api/datasets', (req, res) => {
+    const q = String(req.query.q ?? '').trim();
+    const rows = db.prepare(`SELECT d.*, COUNT(c.id) AS case_count,
+        (SELECT avg_score FROM runs WHERE dataset_id = d.id ORDER BY id DESC LIMIT 1) AS latest_score,
+        (SELECT pass_rate FROM runs WHERE dataset_id = d.id ORDER BY id DESC LIMIT 1) AS latest_pass_rate
+      FROM datasets d LEFT JOIN cases c ON c.dataset_id = d.id
+      WHERE (? = '' OR d.name LIKE '%' || ? || '%' OR d.description LIKE '%' || ? || '%' OR d.tags LIKE '%' || ? || '%')
+      GROUP BY d.id ORDER BY d.id DESC`).all(q, q, q, q);
+    res.json(rows);
+  });
+
+  app.post('/api/datasets', (req, res) => {
+    const { name, description = '', tags = '' } = req.body ?? {};
+    if (!name?.trim()) return res.status(400).json({ error: 'name is required' });
+    const id = Number(db.prepare('INSERT INTO datasets (name, description, tags) VALUES (?, ?, ?)').run(name.trim(), description, tags).lastInsertRowid);
+    res.status(201).json(db.prepare('SELECT * FROM datasets WHERE id = ?').get(id));
+  });
+
+  app.get('/api/datasets/:id', (req, res) => {
+    const dataset = db.prepare('SELECT * FROM datasets WHERE id = ?').get(req.params.id) as any;
+    if (!dataset) return res.status(404).json({ error: 'dataset not found' });
+    const cases = db.prepare('SELECT * FROM cases WHERE dataset_id = ? ORDER BY id').all(req.params.id);
+    const runs = db.prepare('SELECT * FROM runs WHERE dataset_id = ? ORDER BY id DESC').all(req.params.id);
+    res.json({ ...dataset, cases, runs });
+  });
+
+  app.delete('/api/datasets/:id', (req, res) => {
+    const info = db.prepare('DELETE FROM datasets WHERE id = ?').run(req.params.id);
+    if (!info.changes) return res.status(404).json({ error: 'dataset not found' });
+    res.status(204).end();
+  });
+
+  app.post('/api/datasets/:id/cases', (req, res) => {
+    const dataset = db.prepare('SELECT id FROM datasets WHERE id = ?').get(req.params.id);
+    if (!dataset) return res.status(404).json({ error: 'dataset not found' });
+    const { question, expectedAnswer, candidateAnswer = '', retrievedContext = '' } = req.body ?? {};
+    if (!question?.trim() || !expectedAnswer?.trim()) return res.status(400).json({ error: 'question and expectedAnswer are required' });
+    const id = Number(db.prepare('INSERT INTO cases (dataset_id, question, expected_answer, candidate_answer, retrieved_context) VALUES (?, ?, ?, ?, ?)')
+      .run(req.params.id, question.trim(), expectedAnswer.trim(), candidateAnswer, retrievedContext).lastInsertRowid);
+    res.status(201).json(db.prepare('SELECT * FROM cases WHERE id = ?').get(id));
+  });
+
+  app.delete('/api/cases/:id', (req, res) => {
+    const info = db.prepare('DELETE FROM cases WHERE id = ?').run(req.params.id);
+    if (!info.changes) return res.status(404).json({ error: 'case not found' });
+    res.status(204).end();
+  });
+
+  app.post('/api/datasets/:id/runs', (req, res) => {
+    try {
+      const run = runEvaluation(db, Number(req.params.id), String(req.body?.label ?? ''));
+      res.status(201).json(run);
+    } catch (e) {
+      res.status(400).json({ error: e instanceof Error ? e.message : 'run failed' });
+    }
+  });
+
+  app.get('/api/runs', (req, res) => {
+    const datasetId = req.query.datasetId ? String(req.query.datasetId) : undefined;
+    const rows = datasetId
+      ? db.prepare('SELECT r.*, d.name AS dataset FROM runs r JOIN datasets d ON d.id=r.dataset_id WHERE r.dataset_id=? ORDER BY r.id DESC').all(datasetId)
+      : db.prepare('SELECT r.*, d.name AS dataset FROM runs r JOIN datasets d ON d.id=r.dataset_id ORDER BY r.id DESC LIMIT 50').all();
+    res.json(rows);
+  });
+
+  app.get('/api/runs/:id', (req, res) => {
+    const run = getRun(db, Number(req.params.id));
+    if (!run) return res.status(404).json({ error: 'run not found' });
+    res.json(run);
+  });
+
+  return app;
+}
