@@ -87,6 +87,18 @@ describe('API', () => {
     expect((await request(app).get('/api/datasets')).body.length).toBe(before);
     expect((await request(app).get('/api/datasets/999999/export')).status).toBe(404);
   });
+  it('exports run results as CSV', async () => {
+    const runs = await request(app).get('/api/runs');
+    const res = await request(app).get(`/api/runs/${runs.body[0].id}/export.csv`);
+    expect(res.status).toBe(200);
+    expect(res.headers['content-type']).toContain('text/csv');
+    expect(res.headers['content-disposition']).toContain('-results.csv');
+    const lines = res.text.trim().split('\n');
+    expect(lines[0]).toContain('run_id,dataset,case_id,question');
+    expect(lines.length).toBeGreaterThan(1);
+    expect(res.text).toMatch(/PASS|FAIL/);
+    expect((await request(app).get('/api/runs/999999/export.csv')).status).toBe(404);
+  });
   it('validates input and 404s', async () => {
     expect((await request(app).post('/api/datasets').send({})).status).toBe(400);
     expect((await request(app).get('/api/datasets/999999')).status).toBe(404);

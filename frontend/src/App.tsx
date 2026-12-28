@@ -150,7 +150,8 @@ function RunDetail({ id, go, guard }: Props & { id: number }) {
   return (<>
     <button className="btn ghost" onClick={() => go({ kind: 'dashboard' })}>← Dashboard</button>
     <h1 style={{ marginTop: 16 }}>Run #{run.id} {run.label && <span className="muted">({run.label})</span>}</h1>
-    <p className="sub">Avg score {pct(run.avg_score)} · pass rate {pct(run.pass_rate)} · avg latency {Math.round(run.avg_latency_ms)}ms · {run.created_at}</p>
+    <div className="row spread"><p className="sub">Avg score {pct(run.avg_score)} · pass rate {pct(run.pass_rate)} · avg latency {Math.round(run.avg_latency_ms)}ms · {run.created_at}</p>
+      <button className="btn ghost" onClick={() => download(`/api/runs/${id}/export.csv`)}>Download CSV</button></div>
     <div className="card"><table><thead><tr><th>Result</th><th>Question</th><th>Candidate</th><th>Score</th><th>F1</th><th>Grounded</th><th>Cited</th><th>Latency</th></tr></thead>
       <tbody>{run.results?.map((r) => <tr key={r.id}>
         <td><span className={`badge ${r.passed ? 'pass' : 'fail'}`}>{r.passed ? 'PASS' : 'FAIL'}</span></td>
