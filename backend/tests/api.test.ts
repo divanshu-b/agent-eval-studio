@@ -2,6 +2,9 @@ import { describe, expect, it, beforeAll } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { openDb } from '../src/db.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 const app = createApp(openDb(':memory:'));
 let datasetId: number;
@@ -37,6 +40,18 @@ describe('API', () => {
     expect(run.body.results).toHaveLength(1);
     expect(run.body.results[0].passed).toBe(1);
     expect((await request(app).delete(`/api/datasets/${id}`)).status).toBe(204);
+  });
+  it('production mode serves the SPA with fallback, API 404s stay JSON', async () => {
+    const dist = fs.mkdtempSync(path.join(os.tmpdir(), 'aes-dist-'));
+    fs.writeFileSync(path.join(dist, 'index.html'), '<h1>AgentEval Studio</h1>');
+    const prod = createApp(openDb(':memory:'), { frontendDist: dist });
+    const home = await request(prod).get('/');
+    expect(home.status).toBe(200);
+    expect(home.text).toContain('AgentEval Studio');
+    expect((await request(prod).get('/datasets/42')).text).toContain('AgentEval Studio'); // SPA fallback
+    const api404 = await request(prod).get('/api/nope');
+    expect(api404.status).toBe(404);
+    expect(api404.body.error).toBe('not found');
   });
   it('validates input and 404s', async () => {
     expect((await request(app).post('/api/datasets').send({})).status).toBe(400);

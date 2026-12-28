@@ -1,10 +1,17 @@
 import express from 'express';
 import cors from 'cors';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { openDb, type Db } from './db.js';
 import { seedIfEmpty } from './seed.js';
 import { runEvaluation, getRun } from './runs.js';
 
-export function createApp(db: Db = openDb()) {
+// Built frontend lives at <repo>/frontend/dist; both backend/src (tsx dev)
+ // and backend/dist (compiled) are two levels below the repo root.
+const defaultFrontendDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'frontend', 'dist');
+
+export function createApp(db: Db = openDb(), opts: { frontendDist?: string } = {}) {
   seedIfEmpty(db);
   const app = express();
   app.use(cors());
@@ -93,6 +100,18 @@ export function createApp(db: Db = openDb()) {
     if (!run) return res.status(404).json({ error: 'run not found' });
     res.json(run);
   });
+
+  // Unknown API routes stay JSON 404s (never swallowed by the SPA fallback).
+  app.use('/api', (_req, res) => res.status(404).json({ error: 'not found' }));
+
+  // Production mode: serve the built frontend from this same server/port,
+  // with an SPA fallback so client-side routes survive a refresh.
+  const frontendDist = opts.frontendDist ?? process.env.FRONTEND_DIST ?? defaultFrontendDist;
+  const indexHtml = path.join(frontendDist, 'index.html');
+  if (fs.existsSync(indexHtml)) {
+    app.use(express.static(frontendDist));
+    app.get('*', (_req, res) => res.sendFile(indexHtml));
+  }
 
   return app;
 }
