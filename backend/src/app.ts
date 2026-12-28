@@ -12,8 +12,8 @@ import { config } from './config.js';
  // and backend/dist (compiled) are two levels below the repo root.
 const defaultFrontendDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'frontend', 'dist');
 
-export function createApp(db: Db = openDb(), opts: { frontendDist?: string } = {}) {
-  seedIfEmpty(db);
+export function createApp(db: Db = openDb(), opts: { frontendDist?: string; seedDemo?: boolean } = {}) {
+  if (opts.seedDemo ?? config.seedDemo) seedIfEmpty(db);
   const app = express();
   app.use(cors());
   app.use(express.json());

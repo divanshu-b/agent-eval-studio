@@ -53,6 +53,13 @@ describe('API', () => {
     expect(api404.status).toBe(404);
     expect(api404.body.error).toBe('not found');
   });
+  it('demo mode seeds by default and can be turned off', async () => {
+    const blank = createApp(openDb(':memory:'), { seedDemo: false });
+    expect((await request(blank).get('/api/datasets')).body).toEqual([]);
+    expect((await request(blank).get('/api/stats')).body.totals.datasets).toBe(0);
+    const demo = createApp(openDb(':memory:'));
+    expect((await request(demo).get('/api/datasets')).body.length).toBeGreaterThan(0);
+  });
   it('validates input and 404s', async () => {
     expect((await request(app).post('/api/datasets').send({})).status).toBe(400);
     expect((await request(app).get('/api/datasets/999999')).status).toBe(404);

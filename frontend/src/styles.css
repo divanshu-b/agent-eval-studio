@@ -35,3 +35,4 @@ th { color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacin
 .muted { color:var(--muted); } .small { font-size:13px; }
 .error { background:#fef2f2; border:1px solid #fecaca; color:var(--bad); padding:12px 16px; border-radius:10px; margin-bottom:16px; }
 @media (max-width: 820px) { .layout{grid-template-columns:1fr} .sidebar{height:auto;position:static} .main{padding:22px} }
+.empty{text-align:center;padding:36px 24px}.empty h3{margin:0 0 8px}.demo-note{margin-bottom:20px;border-color:#99f6e4;background:#f0fdfa}

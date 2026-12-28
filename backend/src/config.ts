@@ -15,4 +15,10 @@ export const config = {
   /** Optional override for the built-frontend directory served in production. */
   frontendDist: process.env.FRONTEND_DIST,
   nodeEnv: process.env.NODE_ENV ?? 'development',
+  /**
+   * Seed demo datasets (with baseline runs) on first run against an empty
+   * database, so a fresh deploy is explorable immediately. Set
+   * SEED_DEMO=false to start with a blank workspace instead.
+   */
+  seedDemo: !['false', '0', 'no'].includes((process.env.SEED_DEMO ?? 'true').toLowerCase()),
 };
