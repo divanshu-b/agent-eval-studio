@@ -1,0 +1,135 @@
+import { useCallback, useEffect, useState } from 'react';
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, BarChart, Bar } from 'recharts';
+import { api, pct, type Dataset, type Run, type Stats } from './api';
+
+type View = { kind: 'dashboard' } | { kind: 'datasets' } | { kind: 'dataset'; id: number } | { kind: 'run'; id: number };
+
+export default function App() {
+  const [view, setView] = useState<View>({ kind: 'dashboard' });
+  const [error, setError] = useState('');
+  const guard = async (fn: () => Promise<void>) => { try { setError(''); await fn(); } catch (e) { setError(e instanceof Error ? e.message : 'Something went wrong'); } };
+
+  return (
+    <div className="layout">
+      <aside className="sidebar">
+        <div className="brand">AgentEval<span> Studio</span></div>
+        <p className="tagline">Evaluate AI agent &amp; RAG responses against expected answers, retrieved context and citations.</p>
+        <nav className="nav">
+          <button className={view.kind === 'dashboard' ? 'active' : ''} onClick={() => setView({ kind: 'dashboard' })}>Dashboard</button>
+          <button className={view.kind !== 'dashboard' ? 'active' : ''} onClick={() => setView({ kind: 'datasets' })}>Datasets</button>
+        </nav>
+      </aside>
+      <main className="main">
+        {error && <div className="error">{error}</div>}
+        {view.kind === 'dashboard' && <Dashboard go={setView} guard={guard} />}
+        {view.kind === 'datasets' && <Datasets go={setView} guard={guard} />}
+        {view.kind === 'dataset' && <DatasetDetail id={view.id} go={setView} guard={guard} />}
+        {view.kind === 'run' && <RunDetail id={view.id} go={setView} guard={guard} />}
+      </main>
+    </div>
+  );
+}
+
+type Props = { go: (v: View) => void; guard: (fn: () => Promise<void>) => Promise<void> };
+
+function Dashboard({ go, guard }: Props) {
+  const [stats, setStats] = useState<Stats | null>(null);
+  const [runs, setRuns] = useState<Run[]>([]);
+  useEffect(() => { guard(async () => { setStats(await api.stats()); setRuns(await api.runs()); }); }, []);
+  if (!stats) return <p className="muted">Loading dashboard…</p>;
+  const trend = stats.trend.map((t) => ({ name: `#${t.id}`, score: Math.round(t.avg_score * 100), passRate: Math.round(t.pass_rate * 100), latency: Math.round(t.avg_latency_ms) }));
+  return (<>
+    <h1>Evaluation dashboard</h1>
+    <p className="sub">Score = keyword F1 (55%) + context grounding (30%) + citation bonus (15%). Pass threshold 70%.</p>
+    <div className="grid">
+      <div className="card"><div className="label">Datasets</div><div className="stat">{stats.totals.datasets}</div></div>
+      <div className="card"><div className="label">Test cases</div><div className="stat">{stats.totals.cases}</div></div>
+      <div className="card"><div className="label">Avg score</div><div className="stat">{pct(stats.totals.avgScore)}</div></div>
+      <div className="card"><div className="label">Avg pass rate</div><div className="stat">{pct(stats.totals.avgPassRate)}</div></div>
+      <div className="card"><div className="label">Avg latency</div><div className="stat">{Math.round(stats.totals.avgLatencyMs)}ms</div></div>
+    </div>
+    <div className="grid" style={{ gridTemplateColumns: 'repeat(auto-fit,minmax(320px,1fr))' }}>
+      <div className="card"><h3>Score trend</h3><ResponsiveContainer width="100%" height={240}><LineChart data={trend}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" /><YAxis domain={[0, 100]} /><Tooltip /><Line type="monotone" dataKey="score" stroke="#0f766e" strokeWidth={2} /><Line type="monotone" dataKey="passRate" stroke="#b45309" strokeWidth={2} /></LineChart></ResponsiveContainer></div>
+      <div className="card"><h3>Latency by run (ms)</h3><ResponsiveContainer width="100%" height={240}><BarChart data={trend}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="name" /><YAxis /><Tooltip /><Bar dataKey="latency" fill="#134e4a" radius={[6, 6, 0, 0]} /></BarChart></ResponsiveContainer></div>
+    </div>
+    <div className="card"><h3>Recent runs</h3><RunTable runs={runs.slice(0, 8)} go={go} /></div>
+  </>);
+}
+
+function RunTable({ runs, go }: { runs: Run[]; go: (v: View) => void }) {
+  if (!runs.length) return <p className="muted">No runs yet. Open a dataset and run an evaluation.</p>;
+  return <table><thead><tr><th>Run</th><th>Dataset</th><th>Score</th><th>Pass rate</th><th>Latency</th><th>When</th><th /></tr></thead>
+    <tbody>{runs.map((r) => <tr key={r.id}><td>#{r.id} {r.label}</td><td>{r.dataset ?? r.dataset_id}</td>
+      <td><div className="row"><div className="bar"><div style={{ width: pct(r.avg_score) }} /></div>{pct(r.avg_score)}</div></td>
+      <td>{pct(r.pass_rate)}</td><td>{Math.round(r.avg_latency_ms)}ms</td><td className="muted">{r.created_at}</td>
+      <td><button className="btn ghost" onClick={() => go({ kind: 'run', id: r.id })}>View</button></td></tr>)}</tbody></table>;
+}
+
+function Datasets({ go, guard }: Props) {
+  const [items, setItems] = useState<Dataset[]>([]);
+  const [q, setQ] = useState('');
+  const [form, setForm] = useState({ name: '', description: '', tags: '' });
+  const load = useCallback(() => guard(async () => setItems(await api.datasets(q))), [q]);
+  useEffect(() => { load(); }, [load]);
+  return (<>
+    <h1>Datasets</h1><p className="sub">Golden question sets for your agents. Search by name, description or tag.</p>
+    <div className="card" style={{ marginBottom: 16 }}><input placeholder="Search datasets… (e.g. billing, rag, coding)" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+    <div className="grid">{items.map((d) => (
+      <div className="card" key={d.id}>
+        <h3 style={{ marginTop: 0 }}>{d.name}</h3><p className="muted small">{d.description}</p>
+        <p className="row">{d.tags.split(',').filter(Boolean).map((t) => <span className="badge tag" key={t}>{t.trim()}</span>)}</p>
+        <p className="small">{d.case_count} cases · latest score <strong>{pct(d.latest_score)}</strong> · pass {pct(d.latest_pass_rate)}</p>
+        <div className="row"><button className="btn" onClick={() => go({ kind: 'dataset', id: d.id })}>Open</button>
+        <button className="btn danger" onClick={() => guard(async () => { await api.deleteDataset(d.id); load(); })}>Delete</button></div>
+      </div>))}
+    </div>
+    <form className="card" onSubmit={(e) => { e.preventDefault(); guard(async () => { await api.createDataset(form); setForm({ name: '', description: '', tags: '' }); load(); }); }}>
+      <h3 style={{ marginTop: 0 }}>New dataset</h3>
+      <div className="field"><input required placeholder="Name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
+      <div className="field"><textarea placeholder="Description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></div>
+      <div className="field"><input placeholder="Tags, comma separated" value={form.tags} onChange={(e) => setForm({ ...form, tags: e.target.value })} /></div>
+      <button className="btn">Create dataset</button>
+    </form>
+  </>);
+}
+
+function DatasetDetail({ id, go, guard }: Props & { id: number }) {
+  const [d, setD] = useState<Dataset | null>(null);
+  const [form, setForm] = useState({ question: '', expectedAnswer: '', candidateAnswer: '', retrievedContext: '' });
+  const load = useCallback(() => guard(async () => setD(await api.dataset(id))), [id]);
+  useEffect(() => { load(); }, [load]);
+  if (!d) return <p className="muted">Loading…</p>;
+  return (<>
+    <button className="btn ghost" onClick={() => go({ kind: 'datasets' })}>← Datasets</button>
+    <div className="row spread" style={{ marginTop: 16 }}><div><h1>{d.name}</h1><p className="sub">{d.description}</p></div>
+      <button className="btn" onClick={() => guard(async () => { const run = await api.run(id); go({ kind: 'run', id: run.id }); })}>▶ Run evaluation</button></div>
+    <div className="card" style={{ marginBottom: 16 }}><h3 style={{ marginTop: 0 }}>Cases ({d.cases?.length ?? 0})</h3>
+      <table><thead><tr><th>Question</th><th>Expected</th><th>Candidate answer</th><th /></tr></thead>
+      <tbody>{d.cases?.map((c) => <tr key={c.id}><td>{c.question}</td><td className="muted">{c.expected_answer}</td><td>{c.candidate_answer}</td>
+        <td><button className="btn danger" onClick={() => guard(async () => { await api.deleteCase(c.id); load(); })}>Delete</button></td></tr>)}</tbody></table></div>
+    <form className="card" style={{ marginBottom: 16 }} onSubmit={(e) => { e.preventDefault(); guard(async () => { await api.addCase(id, form); setForm({ question: '', expectedAnswer: '', candidateAnswer: '', retrievedContext: '' }); load(); }); }}>
+      <h3 style={{ marginTop: 0 }}>Add case</h3>
+      {(['question', 'expectedAnswer', 'candidateAnswer', 'retrievedContext'] as const).map((k) => (
+        <div className="field" key={k}><textarea required={k === 'question' || k === 'expectedAnswer'} placeholder={k.replace(/([A-Z])/g, ' $1')} value={form[k]} onChange={(e) => setForm({ ...form, [k]: e.target.value })} /></div>))}
+      <button className="btn">Add case</button>
+    </form>
+    <div className="card"><h3 style={{ marginTop: 0 }}>Runs</h3><RunTable runs={(d.runs ?? []).map((r) => ({ ...r, dataset: d.name }))} go={go} /></div>
+  </>);
+}
+
+function RunDetail({ id, go, guard }: Props & { id: number }) {
+  const [run, setRun] = useState<Run | null>(null);
+  useEffect(() => { guard(async () => setRun(await api.runDetail(id))); }, [id]);
+  if (!run) return <p className="muted">Loading run…</p>;
+  return (<>
+    <button className="btn ghost" onClick={() => go({ kind: 'dashboard' })}>← Dashboard</button>
+    <h1 style={{ marginTop: 16 }}>Run #{run.id} {run.label && <span className="muted">({run.label})</span>}</h1>
+    <p className="sub">Avg score {pct(run.avg_score)} · pass rate {pct(run.pass_rate)} · avg latency {Math.round(run.avg_latency_ms)}ms · {run.created_at}</p>
+    <div className="card"><table><thead><tr><th>Result</th><th>Question</th><th>Candidate</th><th>Score</th><th>F1</th><th>Grounded</th><th>Cited</th><th>Latency</th></tr></thead>
+      <tbody>{run.results?.map((r) => <tr key={r.id}>
+        <td><span className={`badge ${r.passed ? 'pass' : 'fail'}`}>{r.passed ? 'PASS' : 'FAIL'}</span></td>
+        <td>{r.question}<div className="muted small">Expected: {r.expected_answer}</div></td>
+        <td>{r.candidate_answer}</td><td><strong>{pct(r.score)}</strong></td><td>{pct(r.keyword_f1)}</td>
+        <td>{pct(r.context_grounding)}</td><td>{r.citation_present ? 'Yes' : 'No'}</td><td>{r.simulated_latency_ms}ms</td></tr>)}</tbody></table></div>
+  </>);
+}
