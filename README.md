@@ -2,7 +2,7 @@
 
 A full-stack studio for evaluating **AI agent and RAG responses** — build golden datasets, run a deterministic evaluator, and track scores, pass rates and latency over time.
 
-Built by [Divanshu Bansal](https://github.com/Divanshu-Bansal), a Senior Software Engineer working on AI agents. The scoring model mirrors how production agent teams sanity-check RAG quality before wiring up an LLM-as-judge: is the answer close to the expected answer, is it grounded in the retrieved context, and does it cite its sources?
+Built by [Divanshu Bansal](https://github.com/divanshu-b), a Senior Software Engineer working on AI agents. The scoring model mirrors how production agent teams sanity-check RAG quality before wiring up an LLM-as-judge: is the answer close to the expected answer, is it grounded in the retrieved context, and does it cite its sources?
 
 ## Features
 
