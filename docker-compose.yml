@@ -1,0 +1,16 @@
+services:
+  app:
+    build: .
+    image: agent-eval-studio
+    container_name: agent-eval-studio
+    restart: unless-stopped
+    ports:
+      - "${PORT:-4000}:4000"
+    environment:
+      PORT: 4000
+      DB_PATH: /data/agent-eval.db
+    volumes:
+      - agent-eval-data:/data
+
+volumes:
+  agent-eval-data:
