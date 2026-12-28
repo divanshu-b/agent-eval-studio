@@ -1,3 +1,6 @@
 import { createApp } from './app.js';
-const port = Number(process.env.PORT ?? 4000);
-createApp().listen(port, () => console.log(`AgentEval Studio API on http://localhost:${port}`));
+import { config } from './config.js';
+
+createApp().listen(config.port, () =>
+  console.log(`AgentEval Studio (${config.nodeEnv}) on http://localhost:${config.port}`),
+);

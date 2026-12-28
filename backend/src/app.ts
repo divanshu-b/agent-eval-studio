@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { openDb, type Db } from './db.js';
 import { seedIfEmpty } from './seed.js';
 import { runEvaluation, getRun } from './runs.js';
+import { config } from './config.js';
 
 // Built frontend lives at <repo>/frontend/dist; both backend/src (tsx dev)
  // and backend/dist (compiled) are two levels below the repo root.
@@ -106,7 +107,7 @@ export function createApp(db: Db = openDb(), opts: { frontendDist?: string } = {
 
   // Production mode: serve the built frontend from this same server/port,
   // with an SPA fallback so client-side routes survive a refresh.
-  const frontendDist = opts.frontendDist ?? process.env.FRONTEND_DIST ?? defaultFrontendDist;
+  const frontendDist = opts.frontendDist ?? config.frontendDist ?? defaultFrontendDist;
   const indexHtml = path.join(frontendDist, 'index.html');
   if (fs.existsSync(indexHtml)) {
     app.use(express.static(frontendDist));

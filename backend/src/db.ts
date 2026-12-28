@@ -2,13 +2,15 @@
 // Loaded via createRequire so bundlers/test runners leave the builtin alone.
 import { createRequire } from 'node:module';
 const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite');
-import { fileURLToPath } from 'node:url';
+import fs from 'node:fs';
 import path from 'node:path';
+import { config } from './config.js';
 
-const dir = path.dirname(fileURLToPath(import.meta.url));
-export const DB_PATH = process.env.DB_PATH ?? path.join(dir, '..', 'agent-eval.db');
+export const DB_PATH = config.dbPath;
 
 export function openDb(dbPath: string = DB_PATH) {
+  // Make sure the parent directory exists (e.g. a fresh /data volume).
+  if (dbPath !== ':memory:') fs.mkdirSync(path.dirname(path.resolve(dbPath)), { recursive: true });
   const db = new DatabaseSync(dbPath);
   db.exec(`
     PRAGMA journal_mode = WAL;
