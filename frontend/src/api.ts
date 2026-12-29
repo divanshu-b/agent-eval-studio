@@ -19,6 +19,7 @@ export const api = {
   updateCase: (caseId: number, body: object) => req<EvalCase>(`/api/cases/${caseId}`, { method: 'PATCH', body: JSON.stringify(body) }),
   deleteCase: (id: number) => req<void>(`/api/cases/${id}`, { method: 'DELETE' }),
   run: (id: number) => req<Run>(`/api/datasets/${id}/runs`, { method: 'POST', body: JSON.stringify({ label: 'manual' }) }),
+  runLive: (id: number, endpointUrl: string) => req<Run>(`/api/datasets/${id}/runs/live`, { method: 'POST', body: JSON.stringify({ endpointUrl, label: 'live' }) }),
   runs: () => req<Run[]>('/api/runs'),
   runDetail: (id: number) => req<Run>(`/api/runs/${id}`),
   importDataset: (payload: unknown) => req<{ id: number; name: string; caseCount: number }>('/api/datasets/import', { method: 'POST', body: JSON.stringify(payload) }),

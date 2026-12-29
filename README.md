@@ -1,6 +1,5 @@
 # AgentEval Studio
 
-[![CI](https://github.com/divanshu-b/agent-eval-studio/actions/workflows/ci.yml/badge.svg)](https://github.com/divanshu-b/agent-eval-studio/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen.svg)](https://nodejs.org)
 
@@ -19,17 +18,14 @@ Built by [Divanshu Bansal](https://github.com/divanshu-b), a Senior Software Eng
 - **Import / export** — move datasets between instances (or generate them from your own pipeline) as portable JSON; download per-case run results as CSV for spreadsheets
 - **Demo mode** — realistic support-agent, coding-agent and sales-copilot datasets seeded on first run, including deliberately failing (hallucinated) answers so pass/fail is visible immediately (`SEED_DEMO=false` for a blank workspace)
 - **One-process production mode** — the Express server serves the built frontend and API on a single port; Docker image and Compose file included
-- **Tests + CI** — Vitest unit tests for the evaluator, Supertest API tests, GitHub Actions on every push/PR
+- **Live agent endpoint mode** — POST each case question to your HTTP agent (`{question, caseId}` → `{answer, context?}`) and score the real answers with measured latency, instead of stored candidates
+- **Tests** — Vitest unit tests for the evaluator/judge/live mode, Supertest API tests (run `npm test`)
 
-## Screenshots
+## Demo snapshot
 
-![Evaluation dashboard](docs/screenshots/dashboard.png)
+![AgentEval Studio demo snapshot](docs/demo-snapshot.svg)
 
-![Dataset detail](docs/screenshots/dataset.png)
-
-![Run detail with per-case pass/fail](docs/screenshots/run.png)
-
-<p align="center"><img src="docs/screenshots/mobile.png" alt="AgentEval Studio on mobile" width="300"></p>
+> Seeded demo: 3 datasets / 8 cases with deliberately hallucinated answers, so PASS/FAIL, score trends and regression flips are visible on first run (`docker compose up --build`, then http://localhost:4000).
 
 ## Architecture
 
@@ -119,7 +115,8 @@ The app is a single Node process serving both the API and the built frontend, co
 | DELETE | `/api/cases/:id` | Delete a case |
 | POST | `/api/datasets/import` | Import a dataset from exported JSON |
 | GET | `/api/datasets/:id/export` | Download dataset as portable JSON |
-| POST | `/api/datasets/:id/runs` | Run evaluation, returns scored results |
+| POST | `/api/datasets/:id/runs` | Run evaluation on stored candidate answers |
+| POST | `/api/datasets/:id/runs/live` | Live mode: `{endpointUrl}` — POST each question to an HTTP agent, score returned answers with measured latency |
 | GET | `/api/runs/:id/export.csv` | Download per-case run results as CSV |
 | GET | `/api/runs?datasetId=` | List runs |
 | GET | `/api/runs/:id` | Run detail with per-case breakdown |
@@ -138,7 +135,7 @@ The app is a single Node process serving both the API and the built frontend, co
 - [x] LLM-as-judge scorer (pluggable, bring-your-own API key)
 - [x] Import datasets from JSON; export datasets (JSON) and run reports (CSV)
 - [x] Regression comparison when pass rate drops between runs (`/api/runs/:id/compare`)
-- [ ] Live agent endpoint mode: send questions to an HTTP agent instead of stored candidate answers
+- [x] Live agent endpoint mode: send questions to an HTTP agent instead of stored candidate answers
 - [ ] Auth + multi-user workspaces
 
 ## License

@@ -9,12 +9,13 @@ import { runEvaluation, getRun, compareRuns } from './runs.js';
 import { config, VERSION } from './config.js';
 import { exportDataset, importDataset, runResultsCsv } from './transfer.js';
 import { judgeConfigFromEnv } from './judge.js';
+import { askLiveAgent, validateAgentUrl, type FetchFn } from './liveAgent.js';
 
 // Built frontend lives at <repo>/frontend/dist; both backend/src (tsx dev)
  // and backend/dist (compiled) are two levels below the repo root.
 const defaultFrontendDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'frontend', 'dist');
 
-export function createApp(db: Db = openDb(), opts: { frontendDist?: string; seedDemo?: boolean } = {}) {
+export function createApp(db: Db = openDb(), opts: { frontendDist?: string; seedDemo?: boolean; fetchFn?: FetchFn } = {}) {
   if (opts.seedDemo ?? config.seedDemo) seedIfEmpty(db);
   const app = express();
   app.use(cors());
@@ -140,6 +141,24 @@ export function createApp(db: Db = openDb(), opts: { frontendDist?: string; seed
       res.status(201).json(run);
     } catch (e) {
       res.status(400).json({ error: e instanceof Error ? e.message : 'run failed' });
+    }
+  });
+
+  // Live mode: send each question to an HTTP agent endpoint and score the
+  // answers it returns (measured latency, optional returned context).
+  app.post('/api/datasets/:id/runs/live', async (req, res) => {
+    try {
+      const endpointUrl = validateAgentUrl(req.body?.endpointUrl);
+      const dataset = db.prepare('SELECT id FROM datasets WHERE id = ?').get(req.params.id);
+      if (!dataset) return res.status(404).json({ error: 'dataset not found' });
+      const cases = db.prepare('SELECT id, question FROM cases WHERE dataset_id = ? ORDER BY id').all(req.params.id) as any[];
+      if (cases.length === 0) return res.status(400).json({ error: 'Dataset has no cases to evaluate' });
+      const overrides = new Map<number, { candidateAnswer: string; retrievedContext?: string; latencyMs: number }>();
+      for (const c of cases) overrides.set(c.id, await askLiveAgent(endpointUrl, c.question, c.id, opts.fetchFn));
+      const run = runEvaluation(db, Number(req.params.id), String(req.body?.label ?? 'live'), overrides);
+      res.status(201).json(run);
+    } catch (e) {
+      res.status(400).json({ error: e instanceof Error ? e.message : 'live run failed' });
     }
   });
 

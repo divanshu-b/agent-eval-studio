@@ -1,13 +1,21 @@
 import type { Db } from './db.js';
 import { evaluateCase } from './evaluator.js';
 
-export function runEvaluation(db: Db, datasetId: number, label = '') {
+export interface CandidateOverride { candidateAnswer: string; retrievedContext?: string; latencyMs?: number }
+
+export function runEvaluation(db: Db, datasetId: number, label = '', overrides?: Map<number, CandidateOverride>) {
   const cases = db.prepare('SELECT * FROM cases WHERE dataset_id = ? ORDER BY id').all(datasetId) as any[];
   if (cases.length === 0) throw new Error('Dataset has no cases to evaluate');
-  const scored = cases.map((c) => ({
-    caseId: c.id,
-    ...evaluateCase({ question: c.question, expectedAnswer: c.expected_answer, candidateAnswer: c.candidate_answer, retrievedContext: c.retrieved_context }),
-  }));
+  const scored = cases.map((c) => {
+    const o = overrides?.get(c.id);
+    const breakdown = evaluateCase({
+      question: c.question, expectedAnswer: c.expected_answer,
+      candidateAnswer: o?.candidateAnswer ?? c.candidate_answer,
+      retrievedContext: o?.retrievedContext ?? c.retrieved_context,
+    });
+    // Live runs record measured agent latency instead of the simulated value.
+    return { caseId: c.id, ...breakdown, simulatedLatencyMs: o?.latencyMs ?? breakdown.simulatedLatencyMs };
+  });
   const avg = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length;
   const run = db.prepare('INSERT INTO runs (dataset_id, label, avg_score, pass_rate, avg_latency_ms) VALUES (?, ?, ?, ?, ?)')
     .run(datasetId, label, avg(scored.map((s) => s.score)), avg(scored.map((s) => (s.passed ? 1 : 0))), avg(scored.map((s) => s.simulatedLatencyMs)));

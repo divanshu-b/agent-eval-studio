@@ -119,6 +119,7 @@ function DatasetDetail({ id, go, guard }: Props & { id: number }) {
   const [d, setD] = useState<Dataset | null>(null);
   const [form, setForm] = useState({ question: '', expectedAnswer: '', candidateAnswer: '', retrievedContext: '' });
   const [editingId, setEditingId] = useState<number | null>(null);
+  const [liveUrl, setLiveUrl] = useState('');
   const load = useCallback(() => guard(async () => setD(await api.dataset(id))), [id]);
   useEffect(() => { load(); }, [load]);
   if (!d) return <p className="muted">Loading…</p>;
@@ -143,6 +144,10 @@ function DatasetDetail({ id, go, guard }: Props & { id: number }) {
       <div className="row"><button className="btn">{editingId ? 'Save changes' : 'Add case'}</button>
       {editingId && <button type="button" className="btn ghost" onClick={() => { setEditingId(null); setForm({ question: '', expectedAnswer: '', candidateAnswer: '', retrievedContext: '' }); }}>Cancel</button>}</div>
     </form>
+    <div className="card" style={{ marginBottom: 16 }}><h3 style={{ marginTop: 0 }}>Live agent endpoint</h3>
+      <p className="muted">POST each question as JSON {"{ question, caseId }"} to your agent; it should reply {"{ answer, context? }"}. Answers are scored with measured latency.</p>
+      <div className="row"><input aria-label="Live agent endpoint URL" placeholder="https://your-agent.example.com/answer" value={liveUrl} onChange={(e) => setLiveUrl(e.target.value)} style={{ flex: 1, minWidth: 220 }} />
+      <button className="btn" disabled={!liveUrl.trim() || (d.cases?.length ?? 0) === 0} onClick={() => guard(async () => { const run = await api.runLive(id, liveUrl.trim()); go({ kind: 'run', id: run.id }); })}>▶ Run live</button></div></div>
     <div className="card"><h3 style={{ marginTop: 0 }}>Runs</h3><RunTable runs={(d.runs ?? []).map((r) => ({ ...r, dataset: d.name }))} go={go} /></div>
   </>);
 }
